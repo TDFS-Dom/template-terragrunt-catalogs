@@ -1,0 +1,16 @@
+aws_region    = "ap-southeast-1"
+master_prefix = "dev"
+assume_role   = "arn:aws:iam::111122223333:role/AWSAFTExecution"
+image_names   = [
+  "aws/amazonlinux"
+]
+encryption_configuration = {
+  "encryption_type" = "KMS"
+  "kms_key"         = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+}
+iam_principal_read_write_access = [
+  "arn:aws:iam::444455556666:root"
+]
+service_principal_readonly_access = [
+  "codebuild.amazonaws.com"
+]

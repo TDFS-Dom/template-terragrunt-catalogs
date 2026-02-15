@@ -1,0 +1,16 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: efs-sc
+mountOptions:
+  - tls
+parameters:
+  basePath: /dynamic_provisioning
+  directoryPerms: '700'
+  fileSystemId: ${efs_id}
+  gidRangeEnd: '2000'
+  gidRangeStart: '1000'
+  provisioningMode: efs-ap
+provisioner: efs.csi.aws.com
+reclaimPolicy: Delete
+volumeBindingMode: Immediate

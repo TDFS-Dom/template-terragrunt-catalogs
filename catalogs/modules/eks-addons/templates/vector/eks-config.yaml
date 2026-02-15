@@ -1,0 +1,131 @@
+{{- if (index $.Values "vector" "enabled") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vector-eks-config
+data:
+  vector.toml: |
+    data_dir = "{{ index .Values "vector" "dataDir" }}"
+    [acknowledgements]
+      enabled = false
+    [api]
+      address = "0.0.0.0:8686"
+      enabled = true
+      playground = false
+    [healthchecks]
+      enabled = false
+
+    [sources.container_logs]
+      max_line_bytes =  327680
+      max_read_bytes =  8192
+      type = "kubernetes_logs"
+      auto_partial_merge = true
+      fingerprint_lines = 1
+
+    # [sources.journal_logs]
+    #   batch_size = 15
+    #   current_boot_only = true
+    #   type = "journald"
+    #   # journalctl_path = "/usr/bin/journalctl"
+    #   journal_directory = "/var/log/journal"
+    #   # acknowledgements =
+    #   # exclude_units =
+    #   # exclude_matches =
+    #   # include_units = # If empty or not present, all units are accepted.
+    #   # include_matches =
+
+
+    [sources.vector_metrics]
+      type = "internal_metrics"
+      scrape_interval_secs = 10
+      namespace = "vector_instance"
+      [sources.vector_metrics.tags]
+        host_key = "host"
+
+    # [sources.server_metrics]
+    # type = "host_metrics"
+    # collectors = [ "cgroups" ]
+    # scrape_interval_secs = 15
+
+    [transforms.filter_container_logs]
+      type = "remap"
+      inputs = ["container_logs"]
+      source = '''
+      lenMsg = length(string!(.message))
+      # max_line_size of loki is set 256kb
+      if lenMsg > 256000 {
+        .length_message = lenMsg
+        .message = "This message was truncated because length is greater than 256kb"
+        # log(.)
+        # del(.message)
+      } else {
+        .pod_name = .kubernetes.pod_name
+        .pod_namespace = .kubernetes.pod_namespace
+        .container_name = .kubernetes.container_name
+        .container_image = .kubernetes.container_image
+        .pod_node_name = .kubernetes.pod_node_name
+        .app_name = join!(value: [.kubernetes.pod_labels.project, .kubernetes.pod_labels.app], separator: "-")
+        del(.kubernetes)
+        del(.file)
+      }
+      '''
+      drop_on_abort = true
+      drop_on_error = false
+
+    [transforms.filter_log_message_size]
+      type = "filter"
+      inputs = ["filter_container_logs"]
+      condition = 'exists(.length_message)'
+
+    [transforms.length_metrics]
+      type = "log_to_metric"
+      inputs = [ "filter_log_message_size" ]
+      [[transforms.length_metrics.metrics]]
+        field = "length_message"
+        name = "length_message"
+        namespace = "exceeded_limit"
+        type = "counter"
+        [transforms.length_metrics.metrics.tags]
+          pod = "{{ "{{" }} kubernetes.pod_name {{ "}}" }}"
+          namespace = "{{ "{{" }}kubernetes.pod_namespace {{ "}}" }}"
+          job = "application-exceeded-limit-length-log"
+
+    # Merge multiline log like exception logs
+    [transforms.multiline_merging]
+      type = "reduce"
+      inputs = [ "filter_container_logs" ]
+      group_by = [ "kubernetes.pod_name", "kubernetes.pod_namespace" ]
+      starts_when = "!is_null(.message) && match(string!(.message), r'^[^\\s]')"
+      [transforms.multiline_merging.merge_strategies]
+        message = "concat_newline"
+
+    [sinks.msk-instantlending]
+      type = "kafka"
+      inputs = ["multiline_merging"]
+      bootstrap_servers = "${bootstrap_server}"
+      topic = "${topic}"
+
+      sasl.enabled = false
+      sasl.mechanism = "SCRAM-SHA-512"
+      sasl.username = ""
+      sasl.password = ""
+
+      tls.enabled = true
+
+      batch.timeout_secs = 5
+      buffer.type = "disk"
+      buffer.max_size = 536870976
+      buffer.when_full = "block"
+
+      compression = "gzip"
+
+      encoding.codec = "json"
+      encoding.except_fields = ["timestamp_end", "timestamp_end_end"]
+      encoding.timestamp_format = "rfc3339"
+      encoding.metric_tag_values = "single"
+
+    [sinks.prometheus_metrics]
+      type = "prometheus_exporter"
+      inputs = [ "vector_metrics", "length_metrics" ]
+      address = "0.0.0.0:9090"
+{{- end }}

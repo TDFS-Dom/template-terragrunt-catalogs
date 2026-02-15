@@ -1,0 +1,142 @@
+nameOverride: argocd
+
+global:
+  %{~ if container_registry != "null" ~}
+  image:
+    repository: ${container_registry}/quay-io/argoproj/argocd
+  %{~ endif ~}
+  tolerations:
+  - key: CriticalAddonsOnly
+    operator: Exists
+  %{~ if tolerations != "[]\n" ~}
+  ${indent(2, tolerations)}
+  %{~ endif ~}
+  nodeSelector:
+    ${indent(4, node_selector)}
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - podAffinityTerm:
+          topologyKey: topology.kubernetes.io/zone
+configs:
+  cm:
+    exec.enabled: true
+  secret:
+    createSecret: true
+    # gitlabSecret: "${hook_token}"
+    extra:
+      oidc.username: "${username}"
+      oidc.password: "${password}"
+
+controller:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: ${role}
+  resources:
+    # limits:
+    #   cpu: 400m
+    #   memory: 1000Mi
+    requests:
+      cpu: 100m
+      memory: 200Mi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false
+      
+dex:
+  %{~ if container_registry != "null" ~}
+  image:
+    repository: ${container_registry}/dexidp/dex
+  %{~ endif ~}
+  resources:
+    # limits:
+    #   cpu: 200m
+    #   memory: 400Mi
+    requests:
+      cpu: 100m
+      memory: 200Mi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false
+  livenessProbe:
+    enabled: true
+  readinessProbe:
+    enabled: true
+
+## Redis
+redis:
+  %{~ if container_registry != "null" ~}
+  image:
+    repository: ${container_registry}/public-ecr-aws/docker/library/redis
+  %{~ endif ~}
+  resources:
+    # limits:
+    #   cpu: 200m
+    #   memory: 400Mi
+    requests:
+      cpu: 100m
+      memory: 200Mi
+  metrics:
+    enabled: true
+    %{~ if container_registry != "null" ~}
+    image:
+      repository: ${container_registry}/public-ecr-aws/bitnami/redis-exporter
+    %{~ endif ~}
+    serviceMonitor:
+      enabled: false
+
+redis-ha:
+  enabled: true
+
+## Server
+server:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: ${role}
+  extraArgs:
+    - --insecure
+  resources:
+    # limits:
+    #   cpu: 400m
+    #   memory: 1000Mi
+    requests:
+      cpu: 200m
+      memory: 512Mi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false
+  clusterAdminAccess:
+    enabled: true
+    
+repoServer:
+  name: repo-server
+  resources:
+    # limits:
+    #   cpu: 400m
+    #   memory: 1000Mi
+    requests:
+      cpu: 100m
+      memory: 200Mi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false
+openshift:
+  enabled: false
+
+notifications:
+  name: notifications-controller
+  resources:
+    # limits:
+    #   cpu: 400m
+    #   memory: 1000Mi
+    requests:
+      cpu: 100m
+      memory: 200Mi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false

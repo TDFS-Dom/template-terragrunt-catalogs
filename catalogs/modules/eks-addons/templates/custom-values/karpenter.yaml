@@ -1,0 +1,5 @@
+karpenter:
+  settings:
+    clusterName: ${cluster_id}
+    clusterEndpoint: ${cluster_endpoint}
+    interruptionQueue: ${queue_name}

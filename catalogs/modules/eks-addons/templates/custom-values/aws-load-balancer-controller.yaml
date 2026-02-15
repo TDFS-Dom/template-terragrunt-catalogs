@@ -1,0 +1,4 @@
+aws-load-balancer-controller:
+  # The name of the Kubernetes cluster. A non-empty value is required
+  clusterName: ${cluster_id}
+  vpcId: ${vpc_id}

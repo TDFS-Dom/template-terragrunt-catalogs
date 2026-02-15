@@ -1,0 +1,36 @@
+
+{{- range .Values.applicationsets }}
+{{- $name := .name}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  {{- with or .additionalAnnotations $.Values.global.additionalAnnotations }}
+  annotations:
+    {{- include "bootstrap.annotations" (dict "value" . "global" $.Values.global.additionalAnnotations) }} 
+  {{- end }}
+  {{- with or .additionalLabels $.Values.global.additionalLabels }}
+  labels:
+    {{- include "bootstrap.labels" (dict "value" . "global" $.Values.global.additionalLabels) }} 
+  {{- end }}
+  name: {{ $name }}
+  {{- with or .namespace $.Values.global.namespace }}
+  namespace: {{ . }}
+  {{- end }}
+spec:
+  {{- if hasKey . "goTemplate" }}
+  goTemplate: {{ .goTemplate }}
+  {{- end }}
+  {{- if or .generators $.Values.global.generators  }}
+  generators:
+    {{- include "bootstrap.generators" (dict "value" .generators "global" $.Values.global.generators) }} 
+  {{- end }}
+  {{- with or .syncPolicy $.Values.global.syncPolicy }}
+  syncPolicy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- if or .template $.Values.global.template }}
+  template:
+    {{- include "bootstrap.template" (dict "name" $name "value" .template "global" $.Values.global.template) }} 
+  {{- end }}
+{{- end }}

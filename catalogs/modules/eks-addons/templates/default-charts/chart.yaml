@@ -1,0 +1,12 @@
+apiVersion: v2
+name: ${name}
+description: A Helm chart for ${name}
+
+type: application
+version: ${version}
+
+dependencies:
+- name: ${name}
+  version: ${version}
+  condition: ${name}.enabled
+  repository: ${helm_registry}

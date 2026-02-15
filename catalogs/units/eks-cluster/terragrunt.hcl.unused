@@ -1,0 +1,177 @@
+include "root" {
+  path = find_in_parent_folders("root.hcl")
+}
+
+terraform {
+  source = "../../../../modules/eks"
+}
+dependency "vpc" {
+  config_path = ["../vpc"]
+}
+dependency "kms" {
+  config_path = "../../kms"
+}
+locals {
+  environment_vars = read_terragrunt_config(find_in_parent_folders("env.hcl"))
+  region_vars      = read_terragrunt_config(find_in_parent_folders("region.hcl"))
+
+  # Extract out common variables for reuse
+  env = local.environment_vars.locals
+}
+
+# Common inputs for all environments
+inputs = {
+  cluster_name                 = "eks-${local.env.project}-${local.env.master_prefix}"
+  cluster_version              = "1.33"
+  subnets                      = dependencies["vpc"].outputs.private_subnets
+  tags                         = local.env.tags
+  write_kubeconfig             = true
+  manage_aws_auth              = true
+  manage_cluster_iam_resources = true
+  manage_worker_iam_resources  = true
+  node_security_group_tags = {
+    "karpenter.sh/discovery" = "${local.env.master_prefix}-${local.cluster_name}"
+  }
+  enable_cni_custom_network = true
+  cluster_addons = {
+    coredns = {
+      most_recent = true
+    }
+    kube-proxy = {
+      most_recent = true
+    }
+    vpc-cni = {
+      most_recent = true
+      configuration_values = {
+        env = {
+          AWS_VPC_K8S_CNI_CUSTOM_NETWORK_CFG = "true"
+          ENI_CONFIG_LABEL_DEF               = "topology.kubernetes.io/zone"
+        }
+      }
+    }
+    aws-ebs-csi-driver = {
+      most_recent = true
+      create_role = true
+      configuration_values = {
+        controller = {
+          tolerations = [
+            {
+              key : "dedicated",
+              value : "infraGroup",
+              effect : "NoSchedule",
+            }
+          ]
+          nodeSelector = {
+            type = "infra"
+          }
+        }
+      }
+    }
+  }
+  node_security_group_additional_rules = {
+    ingress_self_all = {
+      description = "Node to node all ports/protocols"
+      protocol    = "-1"
+      from_port   = 0
+      to_port     = 0
+      type        = "ingress"
+      self        = true
+    },
+    egress_all = {
+      description = "Node all egress"
+      protocol    = "-1"
+      from_port   = 0
+      to_port     = 0
+      type        = "egress"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+  eks_managed_node_groups = {
+    infra-node = {
+      ami_type = "BOTTLEROCKET_x86_64"
+      platform = "bottlerocket"
+      # use module user data template to boostrap
+      enable_bootstrap_user_data = true
+      # this will get added to the template
+      bootstrap_extra_args = <<-EOT
+      # extra args added
+      [settings.kernel]
+      lockdown = "integrity"
+      EOT
+      desired_size         = 1
+      min_size             = 1
+      max_size             = 2
+      capacity_type        = "SPOT"
+      force_update_version = true
+      instance_types       = ["m6i.xlarge", "m4.xlarge", "m5.xlarge", "m5n.xlarge", "m5zn.xlarge"]
+      update_config = {
+        max_unavailable_percentage = 50 # or set `max_unavailable`
+      }
+      labels = {
+        environment = local.env.master_prefix
+        type        = "infra"
+      }
+      block_device_mappings = {
+        root = {
+          device_name = "/dev/xvda"
+          ebs = {
+            volume_size           = 5
+            delete_on_termination = true
+            encrypted             = true
+            kms_key_id            = dependency.kms.outputs.key_arn
+          }
+        }
+        containers = {
+          device_name = "/dev/xvdb"
+          ebs = {
+            volume_size           = 20
+            delete_on_termination = true
+            encrypted             = true
+            kms_key_id            = dependency.kms.outputs.key_arn
+          }
+        }
+      }
+    }
+
+    worker-node = {
+      ami_type = "BOTTLEROCKET_x86_64"
+      platform = "bottlerocket"
+      # use module user data template to boostrap
+      enable_bootstrap_user_data = true
+      # this will get added to the template
+      bootstrap_extra_args = <<-EOT
+      [settings.kernel]
+      lockdown = "integrity"
+      EOT
+      desired_size         = 1
+      min_size             = 1
+      max_size             = 6
+      capacity_type        = "SPOT"
+      force_update_version = true
+      instance_types       = ["m6i.xlarge", "m4.xlarge", "m5.xlarge", "m5n.xlarge", "m5zn.xlarge"]
+      update_config = {
+        max_unavailable_percentage = 50 # or set `max_unavailable`
+      }
+      block_device_mappings = {
+        root = {
+          device_name = "/dev/xvda"
+          ebs = {
+            volume_size           = 5
+            delete_on_termination = true
+            encrypted             = true
+            kms_key_id            = dependency.kms.outputs.key_arn
+          }
+        }
+        containers = {
+          device_name = "/dev/xvdb"
+          ebs = {
+            volume_size           = 20
+            delete_on_termination = true
+            encrypted             = true
+            kms_key_id            = dependency.kms.outputs.key_arn
+          }
+        }
+      }
+    }
+  }
+}

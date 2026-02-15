@@ -1,0 +1,55 @@
+applications:
+  bootstrap:
+    namespace: "${namespace}"
+    finalizers:
+      - resources-finalizer.argocd.argoproj.io
+    project: infra
+    source:
+      repoURL: "${repo}"
+      targetRevision: "${branch}"
+      path: bootstrap
+    destination:
+      server: https://kubernetes.default.svc
+      namespace: "${namespace}"
+    syncPolicy:
+      automated:
+        allowEmpty: true
+      prune: true
+      selfHeal: true
+    syncOptions:
+      PrunePropagationPolicy: foreground
+      PruneLast: "true"
+      CreateNamespace: "true"
+      Validate: "true"
+
+projects:
+  argo-cd:
+    namespace: "${namespace}"
+    finalizers:
+      - resources-finalizer.argocd.argoproj.io
+    sourceRepos:
+      - '*'
+    destinations:
+      - namespace: '*'
+        server: https://kubernetes.default.svc
+    clusterResourceWhitelist:
+      - group: '*'
+        kind: '*'
+    namespaceResourceWhitelist:
+      - group: '*'
+        kind: '*'
+  infra:
+    namespace: infra-tools
+    finalizers:
+      - resources-finalizer.argocd.argoproj.io
+    sourceRepos:
+      - '*'
+    destinations:
+      - namespace: '*'
+        server: https://kubernetes.default.svc
+    clusterResourceWhitelist:
+      - group: '*'
+        kind: '*'
+    namespaceResourceWhitelist:
+      - group: '*'
+        kind: '*'

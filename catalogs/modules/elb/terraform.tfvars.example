@@ -1,0 +1,317 @@
+aws_region    = "ap-southeast-1"
+master_prefix = "dev"
+vpc_id        = "vpc-111222333444"
+subnet_by_tag = "service-*"
+elb_name      = "alb-common"
+
+## NLB ##
+load_balancer_type = "network"
+#  TCP_UDP, UDP, TCP
+http_tcp_listeners = {
+  tu1 = {
+    port               = 81
+    protocol           = "TCP_UDP"
+    #target_group_key   = "tu1"
+  },
+  tu2 = {
+    port               = 82
+    protocol           = "UDP"
+    target_group_key   = "tu2"
+  },
+  tu3 = {
+    port               = 83
+    protocol           = "TCP"
+    target_group_key   = "tu3"
+  },
+}
+
+#  TLS
+https_listeners = {
+  {
+    port               = 84
+    protocol           = "TLS"
+    certificate_arn    = "arn:aws:acm:ap-southeast-1:573972567421:certificate/8dee1f75-eb0c-451d-bd67-ae4f2eebd73e"
+    target_group_key   = "t2"
+  },
+}
+
+target_groups = {
+  "tu1" = {
+    name        = "tu1"
+    backend_protocol   = "TCP_UDP"
+    backend_port       = 81
+    target_type        = "instance"
+    preserve_client_ip = true
+    tags = {
+      tcp_udp = true
+    }
+  },
+  "tu2" = {
+    name      = "tu2"
+    backend_protocol = "UDP"
+    backend_port     = 82
+    target_type      = "instance"
+  },
+  "tu3" = {
+    name          = "tu3"
+    backend_protocol     = "TCP"
+    backend_port         = 83
+    target_type          = "ip"
+    deregistration_delay = 10
+    health_check = {
+      enabled             = true
+      interval            = 30
+      path                = "/healthz"
+      port                = "traffic-port"
+      healthy_threshold   = 3
+      unhealthy_threshold = 3
+      timeout             = 6
+    }
+  },
+  "t2" = {
+    backend_protocol = "TLS"
+    backend_port     = 84
+    target_type      = "instance"
+  },
+}
+
+## ALB ##
+
+http_tcp_listeners = {
+  # Forward action is default, either when defined or undefined
+  p-80 = {
+    port               = 80
+    protocol           = "HTTP"
+    target_group_key   = 0
+    # action_type        = "forward"
+  },
+  p-81 = {
+    port        = 81
+    protocol    = "HTTP"
+    action_type = "redirect"
+    redirect = {
+      port        = "443"
+      protocol    = "HTTPS"
+      status_code = "HTTP_301"
+    }
+  },
+  p-82 = {
+    port        = 82
+    protocol    = "HTTP"
+    action_type = "fixed-response"
+    fixed_response = {
+      content_type = "text/plain"
+      message_body = "Fixed message"
+      status_code  = "200"
+    }
+  },
+}
+
+https_listeners = {
+  p-443 = {
+    port               = 443
+    protocol           = "HTTPS"
+    certificate_arn    = "arn:aws:acm:ap-southeast-1:573972567421:certificate/8dee1f75-eb0c-451d-bd67-ae4f2eebd73e"
+    target_group_key = "h1"
+  },
+}
+
+https_listener_rules = {
+  "fixed-response" = {
+    https_listener_key = "p-443"
+    priority             = 3
+    actions = [{
+      type         = "fixed-response"
+      content_type = "text/plain"
+      status_code  = 200
+      message_body = "This is a fixed response"
+    }
+  }
+
+    conditions = [{
+      http_headers = [{
+        http_header_name = "x-Gimme-Fixed-Response"
+        values           = ["yes", "please", "right now"]
+      }]
+    }]
+  },
+  "weighted-forward" = {
+    https_listener_key = "p-443"
+    priority             = 4
+
+    actions = [{
+      type = "weighted-forward"
+      target_groups = [
+        {
+          target_group_index = 0
+          weight             = 2
+        },
+        {
+          target_group_index = 0
+          weight             = 1
+        }
+      ]
+      stickiness = {
+        enabled  = true
+        duration = 3600
+      }
+    }]
+
+    conditions = [{
+      query_strings = [{
+        key   = "weighted"
+        value = "true"
+      }]
+    }]
+  },
+  "redirect" = {
+    https_listener_key = "p-443"
+    priority             = 5000
+    actions = [{
+      type        = "redirect"
+      status_code = "HTTP_302"
+      host        = "www.youtube.com"
+      path        = "/watch"
+      query       = "v=dQw4w9WgXcQ"
+      protocol    = "HTTPS"
+    }]
+
+    conditions = [{
+      query_strings = [{
+        key   = "video"
+        value = "random"
+      }]
+    }]
+  },
+]
+
+http_tcp_listener_rules = {
+  "fixed-response" = {
+    http_tcp_listener_index = "p-443"
+    priority                = 3
+    actions = [{
+      type         = "fixed-response"
+      content_type = "text/plain"
+      status_code  = 200
+      message_body = "This is a fixed response"
+    }]
+
+    conditions = [{
+      http_headers = [{
+        http_header_name = "x-Gimme-Fixed-Response"
+        values           = ["yes", "please", "right now"]
+      }]
+    }]
+  },
+  "redirect" = {
+    http_tcp_listener_index = "p-443"
+    priority                = 5000
+    actions = [{
+      type        = "redirect"
+      status_code = "HTTP_302"
+      host        = "www.youtube.com"
+      path        = "/watch"
+      query       = "v=dQw4w9WgXcQ"
+      protocol    = "HTTPS"
+    }]
+
+    conditions = [{
+      query_strings = [{
+        key   = "video"
+        value = "random"
+      }]
+    }]
+  },
+}
+
+target_groups = {
+  "h1" = {
+    name        = "h1"
+    backend_protocol     = "HTTP"
+    backend_port         = 80
+    target_type          = "instance"
+    deregistration_delay = 10
+    health_check = {
+      enabled             = true
+      interval            = 30
+      path                = "/healthz"
+      port                = "traffic-port"
+      healthy_threshold   = 3
+      unhealthy_threshold = 3
+      timeout             = 6
+      protocol            = "HTTP"
+      matcher             = "200-399"
+    }
+    protocol_version = "HTTP1"
+    targets = {
+      my_ec2 = {
+        target_id = "i-024791c3e47a2a91e"
+        port      = 80
+      },
+      my_ec2_again = {
+        target_id = "i-024791c3e47a2a91e"
+        port      = 8080
+      }
+    }
+  }
+}
+
+security_groups = {
+  mgmt = {
+    name = "mgmt"
+    rules = {
+      all-outbound = {
+        description = "Permit All traffic outbound"
+        type        = "egress", from_port = "0", to_port = "0", protocol = "-1"
+        cidr_blocks = ["0.0.0.0/0"]
+      }
+      https-inbound-private = {
+        description = "Permit HTTPS"
+        type        = "ingress", from_port = "443", to_port = "443", protocol = "tcp"
+        cidr_blocks = ["10.0.0.0/8"]
+      }
+      https-inbound-eip = {
+        description = "Permit HTTPS"
+        type        = "ingress", from_port = "443", to_port = "443", protocol = "tcp"
+        cidr_blocks = ["100.100.100.100/32"]
+      }
+      ssh-inbound-eip = {
+        description = "Permit SSH"
+        type        = "ingress", from_port = "22", to_port = "22", protocol = "tcp"
+        cidr_blocks = ["100.100.100.100/32"]
+      }
+    }
+  }
+create_s3 = true
+s3_bucket_name = "aml-alb-acess-log-test"
+enable_replication = true
+replication_destination_bucket = "centralized-elb-logs-ap-southeast-1"
+create_replication_role = true
+replication_configuration = {
+  rules = [
+    {
+      id     = "everything-without-filters"
+      status = "Enabled"
+
+      delete_marker_replication = true
+
+      destination = {
+        account       = "252117944295"
+        bucket        = "arn:aws:s3:::centralized-elb-logs-ap-southeast-1"
+        storage_class = "STANDARD"
+
+        access_control_translation = {
+          owner = "Destination"
+        }
+      }
+    },
+  ]
+}
+s3_tags  = {
+  "Owner" = "IT-Techplatform"
+}
+access_logs = {
+    enabled = true
+    bucket = "aml-alb-acess-log-test"
+   # prefix = "elb"
+}

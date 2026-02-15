@@ -1,0 +1,270 @@
+global:
+  generators:
+    merge: 
+      mergeKeys:
+      - server
+      clusters:
+        selector:
+          matchLabels:
+            deployed-by: DevOps
+      elements:
+      - enabled: 'true'
+        server: https://kubernetes.default.svc
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    name: '{{name}}'
+    project: ${project}
+    source:
+      repoURL: ${repo}
+      targetRevision: ${branch}
+      path: default-charts
+    destination:
+      server: '{{server}}'
+      namespace: ${namespace}
+    syncPolicy:
+      automated:
+        allowEmpty: true
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 5
+        backoff:
+          duration: 10s
+          factor: 2
+          maxDuration: 3m
+      syncOptions:
+      - PruneLast=true
+      - CreateNamespace=true
+      - PrunePropagationPolicy=background
+      - ServerSideApply=true
+    ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+      - /spec/replicas
+applicationsets:
+  %{~ if create_aws_lb_controller ~}
+- name: aws-load-balancer-controller
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_aws_lb_controller}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: aws-load-balancer-controller.enabled
+          value: '{{enabled}}'
+        - name: aws-load-balancer-controller.clusterName
+          value: '{{metadata.annotations.cluster-id}}'
+        - name: aws-load-balancer-controller.vpcId
+          value: '{{metadata.annotations.vpc-id}}'
+        - name: aws-load-balancer-controller.serviceAccount.annotations.eks\.amazonaws\.com/role-arn
+          value: 'arn:aws:iam::{{metadata.annotations.account-id}}:role/{{metadata.annotations.cluster-id}}-aws-lb-controller-role'
+  %{~ endif ~}
+  %{~ if create_cluster_autoscaler ~}
+- name: cluster-autoscaler
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_cluster_autoscaler}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: cluster-autoscaler.enabled
+          value: '{{enabled}}'
+        - name: cluster-autoscaler.autoDiscovery.clusterName
+          value: '{{metadata.annotations.cluster-id}}'
+        - name: cluster-autoscaler.rbac.serviceAccount.annotations.eks\.amazonaws\.com/role-arn
+          value: 'arn:aws:iam::{{metadata.annotations.account-id}}:role/{{metadata.annotations.cluster-id}}-autoscaler-role'
+  %{~ endif ~}
+  %{~ if create_node_termination_handler ~}
+- name: aws-node-termination-handler
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_node_termination_handler}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: aws-node-termination-handler.enabled
+          value: '{{enabled}}'
+        - name: aws-node-termination-handler.queueURL
+          value: 'https://sqs.ap-southeast-1.amazonaws.com/{{metadata.annotations.account-id}}/{{metadata.annotations.cluster-id}}-node-termination-handler' 
+        - name: aws-node-termination-handler.serviceAccount.annotations.eks\.amazonaws\.com/role-arn
+          value: 'arn:aws:iam::{{metadata.annotations.account-id}}:role/{{metadata.annotations.cluster-id}}-node-termination-handler-role'
+  %{~ endif ~}
+  %{~ if create_karpenter_controller ~}
+- name: karpenter
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_karpenter_controller}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: karpenter.enabled
+          value: '{{enabled}}'
+        - name: karpenter.settings.clusterName
+          value: '{{metadata.annotations.cluster-id}}'
+        - name: karpenter.settings.clusterEndpoint
+          value: '{{metadata.annotations.cluster-endpoint}}'
+        - name: karpenter.settings.interruptionQueue
+          value: '{{metadata.annotations.cluster-id}}-karpenter'
+        - name: karpenter.serviceAccount.annotations.eks\.amazonaws\.com/role-arn
+          value: 'arn:aws:iam::{{metadata.annotations.account-id}}:role/{{metadata.annotations.cluster-id}}-karpenter-controller-role'
+    ignoreDifferences:
+    - kind: Secret
+      name: infra-karpenter-cert
+      jsonPointers:
+      - /data
+- name: eks-node-templates
+  template:
+    source:
+      directory:
+        recurse: true
+  %{~ endif ~}
+  %{~ if create_external_secrets ~}
+- name: external-secrets
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_external_secrets}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: external-secrets.enabled
+          value: '{{enabled}}'
+        - name: external-secrets.serviceAccount.annotations.eks\.amazonaws\.com/role-arn
+          value: 'arn:aws:iam::{{metadata.annotations.account-id}}:role/{{metadata.annotations.cluster-id}}-external-secrets-role'
+  %{~ endif ~}
+  %{~ if create_crossplane ~}
+- name: crossplane
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_crossplane}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: crossplane.enabled
+          value: '{{enabled}}'
+    destination:
+      namespace: crossplane
+  %{~ endif ~}
+#   %{~ if create_cilium ~}
+# - name: cilium
+#   generators:
+#     merge: 
+#       elements:
+#       - enabled: '${create_cilium}'
+#         server: https://kubernetes.default.svc
+#   template:
+#     source:
+#       helm:
+#         parameters:
+#         - name: cilium.enabled
+#           value: '{{enabled}}'
+#     destination:
+#       namespace: kube-system
+#   %{~ endif ~}
+  %{~ if create_metrics_server ~}
+- name: metrics-server
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_metrics_server}'
+        server: https://kubernetes.default.svc
+  template:
+    project: monitoring
+    source:
+      helm:
+        parameters:
+        - name: metrics-server.enabled
+          value: '{{enabled}}'
+    destination:
+      namespace: monitoring
+  %{~ endif ~}
+  %{~ if create_kube_prometheus_stack ~}
+- name: kube-prometheus-stack
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_kube_prometheus_stack}'
+        server: https://kubernetes.default.svc
+  template:
+    project: monitoring
+    source:
+      helm:
+        parameters:
+        - name: kube-prometheus-stack.enabled
+          value: '{{enabled}}'
+    destination:
+      namespace: monitoring
+    ignoreDifferences:
+    - kind: ServiceMonitor
+      group: monitoring.coreos.com
+      jqPathExpressions:
+      - '.spec.endpoints[]?.relabelings'
+  %{~ endif ~}
+  %{~ if create_gatekeeper ~}
+- name: gatekeeper
+  generators:
+    merge: 
+      elements:
+      - enabled: '{create_gatekeeper}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: gatekeeper.enabled
+          value: '{{enabled}}'
+  %{~ endif ~}
+  %{~ if create_vector ~}
+- name: vector
+  generators:
+    merge: 
+      elements:
+      - enabled: '${create_vector}'
+        server: https://kubernetes.default.svc
+  template:
+    source:
+      helm:
+        parameters:
+        - name: vector.enabled
+          value: '{{enabled}}'
+    ignoreDifferences:
+    - group: apps
+      kind: DaemonSet
+      jsonPointers:
+      - /metadata/annotations
+  %{~ endif ~}
+  %{~ if create_ebs_csi ~}
+- name: ebs-csi
+  template:
+    source:
+      directory:
+        recurse: true
+  %{~ endif ~}
+  %{~ if create_efs_csi ~}
+- name: efs-csi
+  template:
+    source:
+      directory:
+        recurse: true
+  %{~ endif ~}
